@@ -1,0 +1,1 @@
+# project for loading kafka topics content to local file

@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kafka Topic Downloader</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="logo">
+        <span class="logo-icon">◇</span>
+        <h1>Kafka Topic Downloader</h1>
+      </div>
+      <p class="tagline">Stream topic content to a local file</p>
+    </header>
+
+    <main class="main">
+      <!-- Connection section -->
+      <section class="card connection-card">
+        <h2 class="card-title">
+          <span class="card-number">1</span>
+          Connection
+        </h2>
+        <div class="form-grid">
+          <div class="field">
+            <label for="bootstrap">Bootstrap servers</label>
+            <input
+              type="text"
+              id="bootstrap"
+              placeholder="localhost:9092"
+              autocomplete="off"
+            >
+          </div>
+          <div class="field">
+            <label for="client-id">Client ID</label>
+            <input
+              type="text"
+              id="client-id"
+              placeholder="kafka-downloader"
+              autocomplete="off"
+            >
+          </div>
+          <div class="field optional">
+            <label for="username">Username <span class="optional-label">optional</span></label>
+            <input type="text" id="username" placeholder="—" autocomplete="off">
+          </div>
+          <div class="field optional">
+            <label for="password">Password <span class="optional-label">optional</span></label>
+            <input type="password" id="password" placeholder="—" autocomplete="off">
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" id="btn-connect" class="btn btn-primary">
+            <span class="btn-text">Connect</span>
+            <span class="btn-loader" aria-hidden="true"></span>
+          </button>
+          <span id="connection-status" class="status" aria-live="polite"></span>
+        </div>
+      </section>
+
+      <!-- Topic selection (shown after connection) -->
+      <section class="card topic-card hidden" id="topic-section">
+        <h2 class="card-title">
+          <span class="card-number">2</span>
+          Select topic
+        </h2>
+        <div class="field">
+          <label for="topic-select">Topic</label>
+          <select id="topic-select" disabled>
+            <option value="">Loading topics…</option>
+          </select>
+        </div>
+        <div class="field optional">
+          <label for="message-filter">Message filter <span class="optional-label">optional</span></label>
+          <input
+            type="text"
+            id="message-filter"
+            placeholder="Filter messages by this text (key or value)"
+            autocomplete="off"
+          >
+        </div>
+      </section>
+
+      <!-- Download section (shown after topic selected) -->
+      <section class="card download-card hidden" id="download-section">
+        <h2 class="card-title">
+          <span class="card-number">3</span>
+          Download to file
+        </h2>
+        <div class="field">
+          <label for="file-path">File path</label>
+          <input
+            type="text"
+            id="file-path"
+            placeholder="/path/to/output.jsonl or C:\data\output.jsonl"
+            autocomplete="off"
+          >
+        </div>
+        <div class="actions">
+          <button type="button" id="btn-start" class="btn btn-accent" disabled>
+            <span class="btn-text">Start</span>
+            <span class="btn-loader" aria-hidden="true"></span>
+          </button>
+          <span id="download-status" class="status" aria-live="polite"></span>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>Configure your backend to proxy Kafka. UI expects <code>/api/connect</code>, <code>/api/topics</code>, <code>/api/download</code>.</p>
+    </footer>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
