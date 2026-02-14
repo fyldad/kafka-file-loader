@@ -1,12 +1,15 @@
 use actix_cors::Cors;
-use actix_web::{post, web, App, HttpResponse, HttpServer, Responder};
-use kafka::client::KafkaClient;
-use kafka::consumer::{Consumer, FetchOffset, GroupOffsetStorage};
+use actix_web::{App, HttpResponse, HttpServer, Responder, post, web};
+use rdkafka::{ClientConfig, Message};
+use rdkafka::config::RDKafkaLogLevel;
+use rdkafka::consumer::{BaseConsumer, CommitMode};
+use rdkafka::consumer::{Consumer, StreamConsumer};
 use serde::Deserialize;
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::str::from_utf8;
 use std::sync::Mutex;
+use std::time::Duration;
+use log::{info, warn};
 
 struct AppState {
     consumer: Mutex<Option<ConnectParameters>>,
@@ -40,11 +43,17 @@ async fn connect(
     connect_params: web::Json<ConnectParameters>,
     state: web::Data<AppState>,
 ) -> impl Responder {
-    let mut client = KafkaClient::new(vec![connect_params.bootstrap_servers.clone()]);
-    client.load_metadata_all().expect("Can not load metadata");
-    let topics = client.topics();
-    let topics = topics
-        .iter()
+    let consumer: BaseConsumer = ClientConfig::new()
+        .set("bootstrap.servers", &connect_params.bootstrap_servers)
+        .create()
+        .expect("Failed to create Kafka consumer");
+
+    let metadata = consumer
+        .fetch_metadata(None, Duration::from_secs(10))
+        .expect("Failed to fetch metadata");
+
+    let topics = metadata
+        .topics().iter()
         .map(|topic| topic.name().to_owned())
         .collect::<Vec<String>>();
 
@@ -59,7 +68,7 @@ async fn download(
     download_params: web::Json<DownloadParameters>,
     state: web::Data<AppState>,
 ) -> impl Responder {
-    let topic = download_params.topic.clone();
+    let topic = &download_params.topic;
     let file_path = &download_params.file_path;
     let filter_text = &download_params.filter_text;
 
@@ -69,40 +78,69 @@ async fn download(
         None => return HttpResponse::BadRequest().body("Not connected. Please connect first."),
     };
 
-    let mut con = Consumer::from_hosts(vec![connect_params.bootstrap_servers.clone()])
-        .with_topic(topic)
-        .with_group(connect_params.client_id.clone())
-        .with_fallback_offset(FetchOffset::Earliest)
-        .with_offset_storage(Some(GroupOffsetStorage::Kafka))
-        .create()
-        .unwrap();
+    let mut config = ClientConfig::new();
+    config
+        .set("group.id", &connect_params.client_id)
+        .set("bootstrap.servers", &connect_params.bootstrap_servers)
+        .set("enable.partition.eof", "false")
+        .set("session.timeout.ms", "6000")
+        .set("enable.auto.commit", "true")
+        .set("auto.offset.reset", "smallest")
+        .set_log_level(RDKafkaLogLevel::Debug);
 
-    let mss = con.poll().unwrap();
-    if mss.is_empty() {
-        println!("No messages available right now.");
-        return HttpResponse::NoContent().body("");
+    if let (Some(username), Some(password)) =
+        (&connect_params.username, &connect_params.password) {
+        config.set("security.protocol", "SASL_SSL");
+        config.set("sasl.mechanisms", "PLAIN");
+        config.set("sasl.username", username);
+        config.set("sasl.password", password);
     }
 
-    for mess in mss.iter() {
-        for message in mess.messages() {
-            let message = from_utf8(message.value).unwrap();
+    let consumer: StreamConsumer = config.create().expect("Consumer creation failed");
 
-            if let Some(filter_text) = filter_text
-                && !message.contains(filter_text)
-            {
-                continue;
+    consumer
+        .subscribe(&[topic.as_str()])
+        .expect("Can't subscribe to specified topic");
+
+    loop {
+        match consumer.recv().await {
+            Err(e) => warn!("Kafka error: {}", e),
+            Ok(m) => {
+                let payload = match m.payload_view::<str>() {
+                    None => "",
+                    Some(Ok(s)) => s,
+                    Some(Err(e)) => {
+                        warn!("Error while deserializing message payload: {:?}", e);
+                        ""
+                    }
+                };
+                info!(
+                        "key: '{:?}', payload: '{}', topic: {}, partition: {}, offset: {}, timestamp: {:?}",
+                        m.key(),
+                        payload,
+                        m.topic(),
+                        m.partition(),
+                        m.offset(),
+                        m.timestamp()
+                    );
+
+                // if let Some(filter_text) = filter_text
+                //     && !payload.contains(filter_text)
+                // {
+                //     continue;
+                // }
+
+                let mut file = OpenOptions::new()
+                    .append(true)
+                    .create(true)
+                    .open(file_path).unwrap();
+                if let Err(e) = writeln!(file, "{}", payload) {
+                    eprintln!("Couldn't write to file: {}", e);
+                }
+                consumer.commit_message(&m, CommitMode::Async).unwrap();
             }
-
-            let mut file = OpenOptions::new().append(true).open(file_path).unwrap();
-
-            if let Err(e) = writeln!(file, "{}", message) {
-                eprintln!("Couldn't write to file: {}", e);
-            }
-        }
-        let _ = con.consume_messageset(mess);
+        };
     }
-
-    con.commit_consumed().expect("Can not commit messages");
 
     HttpResponse::Ok().body("Download completed")
 }
