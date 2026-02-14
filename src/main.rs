@@ -8,7 +8,7 @@ use serde::Deserialize;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use log::{info, warn};
 
 struct AppState {
@@ -102,6 +102,11 @@ async fn download(
         .subscribe(&[topic.as_str()])
         .expect("Can't subscribe to specified topic");
 
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+
     loop {
         match consumer.recv().await {
             Err(e) => warn!("Kafka error: {}", e),
@@ -114,21 +119,15 @@ async fn download(
                         ""
                     }
                 };
-                info!(
-                        "key: '{:?}', payload: '{}', topic: {}, partition: {}, offset: {}, timestamp: {:?}",
-                        m.key(),
-                        payload,
-                        m.topic(),
-                        m.partition(),
-                        m.offset(),
-                        m.timestamp()
-                    );
+                if m.timestamp().to_millis().unwrap() > now {
+                    break;
+                }
 
-                // if let Some(filter_text) = filter_text
-                //     && !payload.contains(filter_text)
-                // {
-                //     continue;
-                // }
+                if let Some(filter_text) = filter_text
+                    && !payload.contains(filter_text)
+                {
+                    continue;
+                }
 
                 let mut file = OpenOptions::new()
                     .append(true)
