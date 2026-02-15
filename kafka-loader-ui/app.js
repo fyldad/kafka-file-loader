@@ -157,7 +157,7 @@
         throw new Error(err.message || res.statusText || 'Download failed');
       }
 
-      setStatus(els.downloadStatus, 'Download started. Writing to ' + filePath, 'success');
+      setStatus(els.downloadStatus, 'Download finished. Loaded to ' + filePath, 'success');
     } catch (e) {
       setStatus(els.downloadStatus, e.message || 'Download failed.', 'error');
     } finally {

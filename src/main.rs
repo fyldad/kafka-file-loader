@@ -1,15 +1,15 @@
 use actix_cors::Cors;
 use actix_web::{App, HttpResponse, HttpServer, Responder, post, web};
-use rdkafka::{ClientConfig, Message};
+use log::{warn};
 use rdkafka::config::RDKafkaLogLevel;
 use rdkafka::consumer::{BaseConsumer, CommitMode};
 use rdkafka::consumer::{Consumer, StreamConsumer};
+use rdkafka::{ClientConfig, Message};
 use serde::Deserialize;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use log::{info, warn};
 
 struct AppState {
     consumer: Mutex<Option<ConnectParameters>>,
@@ -53,7 +53,8 @@ async fn connect(
         .expect("Failed to fetch metadata");
 
     let topics = metadata
-        .topics().iter()
+        .topics()
+        .iter()
         .map(|topic| topic.name().to_owned())
         .collect::<Vec<String>>();
 
@@ -88,8 +89,7 @@ async fn download(
         .set("auto.offset.reset", "smallest")
         .set_log_level(RDKafkaLogLevel::Debug);
 
-    if let (Some(username), Some(password)) =
-        (&connect_params.username, &connect_params.password) {
+    if let (Some(username), Some(password)) = (&connect_params.username, &connect_params.password) {
         config.set("security.protocol", "SASL_SSL");
         config.set("sasl.mechanisms", "PLAIN");
         config.set("sasl.username", username);
@@ -112,13 +112,14 @@ async fn download(
             Err(e) => warn!("Kafka error: {}", e),
             Ok(m) => {
                 let payload = match m.payload_view::<str>() {
-                    None => "",
+                    None => break,
                     Some(Ok(s)) => s,
                     Some(Err(e)) => {
                         warn!("Error while deserializing message payload: {:?}", e);
                         ""
                     }
                 };
+                // cut messages arrived after consuming started;
                 if m.timestamp().to_millis().unwrap() > now {
                     break;
                 }
@@ -132,7 +133,8 @@ async fn download(
                 let mut file = OpenOptions::new()
                     .append(true)
                     .create(true)
-                    .open(file_path).unwrap();
+                    .open(file_path)
+                    .unwrap();
                 if let Err(e) = writeln!(file, "{}", payload) {
                     eprintln!("Couldn't write to file: {}", e);
                 }
